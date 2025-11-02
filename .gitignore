@@ -1,0 +1,57 @@
+# Dependencies
+node_modules/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Environment files (IMPORTANT: Never commit these!)
+.env
+.env.local
+.env.production
+.env.*.local
+
+# Logs
+logs/
+*.log
+*.pid
+
+# Test files and reports
+*.pyc
+__pycache__/
+.pytest_cache/
+*.test.js
+test_*.py
+*test*.json
+test-results/
+playwright-report/
+coverage/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build outputs
+dist/
+build/
+*.egg-info/
+
+# Temporary files
+*.tmp
+*.temp
+*.jpeg
+*.jpg
+*.png
+
+# Test data
+blue_shirt_test.jpg
+denim_jeans_test.jpg
+rust_tshirt_test.jpg
+*.jpeg

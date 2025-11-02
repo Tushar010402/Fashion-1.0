@@ -102,8 +102,8 @@ Stylze is a cutting-edge AI-powered fashion application that revolutionizes pers
 
 ```bash
 # Clone the repository
-git clone https://github.com/yourusername/stylze-app.git
-cd stylze-app
+git clone https://github.com/Tushar010402/Fashion-1.0.git
+cd Fashion-1.0
 
 # Run the complete stack
 ./start-all.sh

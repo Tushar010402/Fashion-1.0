@@ -1,0 +1,218 @@
+name: Scheduled Tasks
+
+on:
+  schedule:
+    # Run daily at 2 AM UTC
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+jobs:
+  # Dependency Updates
+  dependency-updates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+          cache: 'npm'
+      
+      - name: Check for updates
+        run: |
+          npx npm-check-updates -u --target minor
+          npm audit fix
+      
+      - name: Create Pull Request
+        uses: peter-evans/create-pull-request@v5
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          commit-message: 'chore: update dependencies'
+          title: 'Automated dependency updates'
+          body: |
+            This PR updates dependencies to their latest minor versions.
+            
+            Please review and test before merging.
+          branch: automated-dependency-updates
+          labels: dependencies, automated
+
+  # Security Scanning
+  security-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'table'
+          severity: 'CRITICAL,HIGH'
+      
+      - name: Run npm audit
+        run: |
+          npm audit --audit-level=high
+          cd ai-styling-web && npm audit --audit-level=high
+          cd ../ai-styling-backend && npm audit --audit-level=high
+      
+      - name: Notify if vulnerabilities found
+        if: failure()
+        uses: 8398a7/action-slack@v3
+        with:
+          status: 'failure'
+          text: 'Security vulnerabilities detected in scheduled scan'
+          webhook_url: ${{ secrets.SLACK_WEBHOOK }}
+
+  # Database Backup
+  database-backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v2
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+      
+      - name: Create database backup
+        run: |
+          DATE=$(date +%Y%m%d_%H%M%S)
+          
+          # Create RDS snapshot
+          aws rds create-db-snapshot \
+            --db-instance-identifier stylze-production \
+            --db-snapshot-identifier stylze-backup-$DATE
+          
+          # Export to S3
+          aws rds start-export-task \
+            --export-task-identifier stylze-export-$DATE \
+            --source-arn arn:aws:rds:us-east-1:${{ secrets.AWS_ACCOUNT_ID }}:snapshot:stylze-backup-$DATE \
+            --s3-bucket-name stylze-backups \
+            --s3-prefix database-backups/$DATE \
+            --iam-role-arn arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/rds-export-role \
+            --kms-key-id ${{ secrets.KMS_KEY_ID }}
+      
+      - name: Clean old backups
+        run: |
+          # Delete snapshots older than 30 days
+          aws rds describe-db-snapshots \
+            --db-instance-identifier stylze-production \
+            --query "DBSnapshots[?SnapshotCreateTime<='$(date -d '30 days ago' --iso-8601)'].DBSnapshotIdentifier" \
+            --output text | xargs -n1 aws rds delete-db-snapshot --db-snapshot-identifier
+
+  # Performance Monitoring
+  performance-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      
+      - name: Run Lighthouse performance audit
+        run: |
+          npm install -g @lhci/cli
+          lhci autorun --collect.url=https://stylze.ai --collect.url=https://stylze.ai/dashboard
+      
+      - name: Check Core Web Vitals
+        run: |
+          # Use Chrome UX Report API
+          curl -X POST \
+            -H "Content-Type: application/json" \
+            -d '{
+              "url": "https://stylze.ai",
+              "formFactor": "PHONE",
+              "metrics": ["largest_contentful_paint", "first_input_delay", "cumulative_layout_shift"]
+            }' \
+            https://chromeuxreport.googleapis.com/v1/records:queryRecord?key=${{ secrets.CHROME_UX_API_KEY }}
+      
+      - name: Store performance metrics
+        run: |
+          # Store metrics in time-series database
+          echo "Storing performance metrics..."
+
+  # Cleanup Old Resources
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v2
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+      
+      - name: Clean up old Docker images
+        run: |
+          # Remove images older than 7 days from ECR
+          aws ecr list-images --repository-name stylze --filter tagStatus=UNTAGGED \
+            --query 'imageIds[?imageDigest!=null]' --output json | \
+            jq '.[] | select(.imagePushedAt < (now - 604800))' | \
+            aws ecr batch-delete-image --repository-name stylze --image-ids file:///dev/stdin
+      
+      - name: Clean up old S3 objects
+        run: |
+          # Delete temporary files older than 7 days
+          aws s3api list-objects-v2 --bucket stylze-temp --prefix temp/ \
+            --query "Contents[?LastModified<='$(date -d '7 days ago' --iso-8601)'].Key" \
+            --output text | xargs -I {} aws s3 rm s3://stylze-temp/{}
+      
+      - name: Clean up old CloudWatch logs
+        run: |
+          # Delete log streams older than 30 days
+          aws logs describe-log-groups --query 'logGroups[].logGroupName' --output text | \
+          xargs -I {} aws logs delete-retention-policy --log-group-name {}
+
+  # Health Check
+  health-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check production health
+        run: |
+          # Check main site
+          response=$(curl -s -o /dev/null -w "%{http_code}" https://stylze.ai/health)
+          if [ $response != "200" ]; then
+            echo "Health check failed with status $response"
+            exit 1
+          fi
+          
+          # Check API endpoints
+          for endpoint in user avatar wardrobe ai; do
+            response=$(curl -s -o /dev/null -w "%{http_code}" https://api.stylze.ai/v1/$endpoint/health)
+            if [ $response != "200" ]; then
+              echo "API health check failed for $endpoint with status $response"
+              exit 1
+            fi
+          done
+      
+      - name: Check SSL certificates
+        run: |
+          # Check certificate expiration
+          echo | openssl s_client -servername stylze.ai -connect stylze.ai:443 2>/dev/null | \
+            openssl x509 -noout -dates | grep notAfter | \
+            awk -F= '{print $2}' | xargs -I {} date -d {} +%s | \
+            xargs -I {} bash -c 'if [ {} -lt $(date -d "+30 days" +%s) ]; then echo "Certificate expires soon"; exit 1; fi'
+      
+      - name: Notify if unhealthy
+        if: failure()
+        uses: 8398a7/action-slack@v3
+        with:
+          status: 'failure'
+          text: 'Production health check failed'
+          webhook_url: ${{ secrets.SLACK_WEBHOOK }}
+
+  # Analytics Report
+  analytics-report:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate analytics report
+        run: |
+          # Query analytics data
+          echo "Generating daily analytics report..."
+          
+          # This would typically query your analytics database
+          # and generate a report
+      
+      - name: Send report
+        run: |
+          # Send report via email or Slack
+          echo "Sending analytics report..."

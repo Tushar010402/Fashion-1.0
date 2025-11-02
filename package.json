@@ -7,7 +7,16 @@
     "test": "tests"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "test:e2e": "playwright test",
+    "test:visual": "percy snapshot",
+    "test:smoke": "node tests/smoke-test.js",
+    "test:health": "node tests/health-check.js",
+    "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
+    "format:check": "prettier --check .",
+    "type-check": "tsc --noEmit",
+    "build": "npm run build:all",
+    "analyze:bundle": "webpack-bundle-analyzer"
   },
   "keywords": [],
   "author": "",
@@ -15,9 +24,34 @@
   "type": "commonjs",
   "dependencies": {
     "@aws-sdk/client-s3": "^3.864.0",
+    "@sentry/integrations": "^7.114.0",
+    "@sentry/nextjs": "^10.5.0",
+    "@sentry/node": "^10.5.0",
+    "@sentry/profiling-node": "^10.5.0",
+    "@sentry/tracing": "^7.120.4",
     "amqplib": "^0.10.8",
     "axios": "^1.11.0",
+    "express-rate-limit": "^8.0.1",
     "pg": "^8.16.3",
-    "redis": "^5.8.1"
-  }
+    "redis": "^5.8.1",
+    "validator": "^13.15.15"
+  },
+  "devDependencies": {
+    "@percy/cli": "^1.31.1",
+    "@percy/playwright": "^1.0.9",
+    "@playwright/test": "^1.54.2",
+    "chalk": "^5.5.0",
+    "cli-table3": "^0.6.5",
+    "js-yaml": "^4.1.0",
+    "ora": "^8.2.0",
+    "playwright": "^1.54.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Tushar010402/stylze-ai-fashion-platform.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Tushar010402/stylze-ai-fashion-platform/issues"
+  },
+  "homepage": "https://github.com/Tushar010402/stylze-ai-fashion-platform#readme"
 }
